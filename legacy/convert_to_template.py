@@ -1,9 +1,9 @@
-"""One-off converter: legacy/omr_template.json -> templates/ttm_90_v1.json
+"""One-off converter: legacy/omr_template.json -> templates/asagi_sinifler_90_v1.json
 
 This is a stopgap so we have a real, schema-valid template to test the
 pipeline against today. Stage 5 (the authoring module) will replace this
-with a `configs/ttm_90.py` that emits the PDF and this template together
-so they can never drift - at which point this script goes away.
+with a `configs/asagi_sinifler_90.py` that emits the PDF and this template
+together so they can never drift - at which point this script goes away.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 LEGACY_PATH = Path(__file__).parent / "omr_template.json"
-OUT_PATH = Path(__file__).parent.parent / "templates" / "ttm_90_v1.json"
+OUT_PATH = Path(__file__).parent.parent / "templates" / "asagi_sinifler_90_v1.json"
 
 MANDATORY_FIELDS = {
     "ad", "soyad", "ata_adi", "is_nomresi", "mekteb", "bolme", "xarici_dil",
@@ -83,9 +83,10 @@ def main() -> None:
     height_px = legacy["page"]["height_px"]
 
     template = {
-        "template_id": "ttm_90_v1",
+        "template_id": "asagi_sinifler_90_v1",
+        "name": "Asagi Sinifler",
         "version": "1.0",
-        "description": "TTM 90-question exam answer sheet, A4, A-E options (form TTM-90-A4-v1).",
+        "description": "Asagi Sinifler 90-question exam answer sheet, A4, A-E options (form ASAGI-SINIFLER-90-A4-v1).",
         "page": {"width_px": width_px, "height_px": height_px, "dpi": dpi},
         "alignment": {
             "strategy": "corner_fiducials",

@@ -1,5 +1,5 @@
 """End-to-end smoke test: synthetic scan -> Preprocess -> Align -> Sample ->
-Annotate, using the real ttm_90_v1 template. Proves the pipeline wiring
+Annotate, using the real asagi_sinifler_90_v1 template. Proves the pipeline wiring
 works before anything (CLI, API) is built on top of it."""
 
 from __future__ import annotations
@@ -17,27 +17,27 @@ from omr.models import DecisionStatus, Template
 from omr.templates.loader import load_template_file
 
 TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "templates"
-TTM_90_PATH = TEMPLATES_DIR / "ttm_90_v1.json"
+ASAGI_SINIFLER_90_PATH = TEMPLATES_DIR / "asagi_sinifler_90_v1.json"
 
 
 @pytest.fixture(scope="module")
-def ttm_90() -> Template:
-    return load_template_file(TTM_90_PATH)
+def asagi_sinifler_90() -> Template:
+    return load_template_file(ASAGI_SINIFLER_90_PATH)
 
 
-def test_full_pipeline_on_synthetic_scan(tmp_path: Path, ttm_90: Template) -> None:
-    scan = render_synthetic_scan(ttm_90, {"variant": {"B"}})
+def test_full_pipeline_on_synthetic_scan(tmp_path: Path, asagi_sinifler_90: Template) -> None:
+    scan = render_synthetic_scan(asagi_sinifler_90, {"variant": {"B"}})
     scan_path = tmp_path / "scan.png"
     cv2.imwrite(str(scan_path), scan)
 
     engine = Engine.from_templates(TEMPLATES_DIR)
-    result = engine.debug(scan_path, "ttm_90_v1")
+    result = engine.debug(scan_path, "asagi_sinifler_90_v1")
 
     assert result.alignment.accepted, result.alignment.reason
-    assert result.alignment.residual < ttm_90.alignment.tolerance
-    assert set(result.measurements) == set(ttm_90.fields)
+    assert result.alignment.residual < asagi_sinifler_90.alignment.tolerance
+    assert set(result.measurements) == set(asagi_sinifler_90.fields)
 
-    assert result.overlay_bgr.shape[:2] == (ttm_90.page.height_px, ttm_90.page.width_px)
+    assert result.overlay_bgr.shape[:2] == (asagi_sinifler_90.page.height_px, asagi_sinifler_90.page.width_px)
     png_bytes = encode_png(result.overlay_bgr)
     assert png_bytes[:8] == b"\x89PNG\r\n\x1a\n"
 
@@ -46,7 +46,7 @@ def test_full_pipeline_on_synthetic_scan(tmp_path: Path, ttm_90: Template) -> No
     # can't tell "printed, no ink" from "printed, with ink" by itself.
     # Decide (via calibrated mean_intensity) is what actually has to get
     # this right, so verify the decoded value, not the raw measurement.
-    decoded = engine.read(scan_path, "ttm_90_v1")
+    decoded = engine.read(scan_path, "asagi_sinifler_90_v1")
     assert decoded.fields["variant"].value == "B"
     assert decoded.fields["variant"].status == DecisionStatus.OK
 
@@ -61,13 +61,13 @@ def test_unknown_template_id_raises(tmp_path: Path) -> None:
         engine.debug(scan_path, "does_not_exist")
 
 
-def test_missing_fiducials_is_reported_not_raised(tmp_path: Path, ttm_90: Template) -> None:
-    blank = np.full((ttm_90.page.height_px, ttm_90.page.width_px, 3), 255, dtype=np.uint8)
+def test_missing_fiducials_is_reported_not_raised(tmp_path: Path, asagi_sinifler_90: Template) -> None:
+    blank = np.full((asagi_sinifler_90.page.height_px, asagi_sinifler_90.page.width_px, 3), 255, dtype=np.uint8)
     scan_path = tmp_path / "blank_no_fiducials.png"
     cv2.imwrite(str(scan_path), blank)
 
     engine = Engine.from_templates(TEMPLATES_DIR)
-    result = engine.debug(scan_path, "ttm_90_v1")
+    result = engine.debug(scan_path, "asagi_sinifler_90_v1")
 
     assert not result.alignment.accepted
     assert result.alignment.reason is not None

@@ -60,13 +60,14 @@ def _template_with_corners_at(size: int = 400, inset: float = 20.0) -> Template:
     )
 
 
-def test_match_fiducials_prefers_expected_position_over_a_bigger_interior_blob() -> None:
+def test_match_fiducials_prefers_extreme_corners_over_a_bigger_interior_blob() -> None:
     template = _template_with_corners_at()
     img = _blank()
-    # the true (small) top-left fiducial, right where the template expects it
+    # the true (small) top-left fiducial, at the page's actual corner
     cv2.rectangle(img, (12, 12), (28, 28), 255, -1)
-    # a bigger, similarly-square, similarly-dark blob deep in the page interior
-    # (stands in for a pen-filled bubble) - must NOT be picked for top_left
+    # a bigger, similarly-square, similarly-dark blob deep in the page
+    # interior (stands in for a pen-filled bubble) - it can never be one
+    # of the hull's extreme corners no matter how big or dark it is
     cv2.rectangle(img, (180, 180), (220, 220), 255, -1)
     # the other three real corners
     cv2.rectangle(img, (372, 12), (388, 28), 255, -1)
@@ -75,29 +76,50 @@ def test_match_fiducials_prefers_expected_position_over_a_bigger_interior_blob()
 
     candidates = _find_square_candidates(img)
     marks_by_role = {m.role: m for m in template.alignment.marks}
-    matched = _match_fiducials(candidates, marks_by_role, template, img.shape[:2])
+    matched = _match_fiducials(candidates, marks_by_role)
 
     assert set(matched) == {"top_left", "top_right", "bottom_left", "bottom_right"}
     assert matched["top_left"].center == pytest.approx((20, 20), abs=1)
 
 
-def test_match_fiducials_expands_search_when_nothing_is_close() -> None:
+def test_match_fiducials_works_when_sheet_is_offset_within_a_larger_canvas() -> None:
+    """The core scenario position-anchoring couldn't handle: the sheet
+    doesn't fill the frame, and isn't centred in it either. Extremity-based
+    selection doesn't care - it never assumes anything about the image's
+    own dimensions or the sheet's position within it."""
+    template = _template_with_corners_at(size=400, inset=20.0)
+    canvas = np.zeros((900, 1600), dtype=np.uint8)  # much larger, oddly-shaped frame
+    offset_x, offset_y = 700, 300
+    for cx, cy in [(20, 20), (380, 20), (20, 380), (380, 380)]:
+        x, y = offset_x + cx - 8, offset_y + cy - 8
+        cv2.rectangle(canvas, (x, y), (x + 16, y + 16), 255, -1)
+    # a stray dark blob elsewhere in the larger page (e.g. unrelated content)
+    cv2.rectangle(canvas, (50, 50), (90, 90), 255, -1)
+
+    candidates = _find_square_candidates(canvas)
+    marks_by_role = {m.role: m for m in template.alignment.marks}
+    matched = _match_fiducials(candidates, marks_by_role)
+
+    assert set(matched) == {"top_left", "top_right", "bottom_left", "bottom_right"}
+    assert matched["top_left"].center == pytest.approx((offset_x + 20, offset_y + 20), abs=1)
+    assert matched["bottom_right"].center == pytest.approx(
+        (offset_x + 380, offset_y + 380), abs=1
+    )
+
+
+def test_match_fiducials_rejects_inconsistently_sized_candidates() -> None:
     template = _template_with_corners_at()
     img = _blank()
-    # top_left fiducial shifted well outside the tightest search margin,
-    # simulating a rotated/skewed photo - should still be found by
-    # progressively widening the search radius.
-    cv2.rectangle(img, (60, 60), (76, 76), 255, -1)
+    cv2.rectangle(img, (12, 12), (28, 28), 255, -1)  # 16x16, real size
     cv2.rectangle(img, (372, 12), (388, 28), 255, -1)
     cv2.rectangle(img, (12, 372), (28, 388), 255, -1)
-    cv2.rectangle(img, (372, 372), (388, 388), 255, -1)
+    cv2.rectangle(img, (350, 350), (395, 395), 255, -1)  # 45x45: far bigger, likely not a fiducial
 
     candidates = _find_square_candidates(img)
     marks_by_role = {m.role: m for m in template.alignment.marks}
-    matched = _match_fiducials(candidates, marks_by_role, template, img.shape[:2])
+    matched = _match_fiducials(candidates, marks_by_role)
 
-    assert "top_left" in matched
-    assert matched["top_left"].center == pytest.approx((68, 68), abs=1)
+    assert matched == {}
 
 
 def _template_missing_bottom_right() -> Template:

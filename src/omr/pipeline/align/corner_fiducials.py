@@ -4,19 +4,36 @@ Finds four solid square marks near the four corners of a preprocessed
 (binary) scan and fits a homography into the template's canonical pixel
 space.
 
-Candidates are matched to a role (top_left, top_right, ...) by proximity to
-that role's *expected* position - derived from the template's own declared
-mark position, normalized by the template's page size, then projected onto
-the scan's actual dimensions. This is deliberately not "biggest dark
-squarish blob in this quadrant of the image": on a real, hand-filled,
-photographed sheet there are dozens of similarly-sized, similarly-dark,
-squarish blobs (pen-filled bubbles) scattered across the page, and a
-quadrant-only heuristic readily locks onto one of those instead of the
-actual fiducial. Position-proximity to the template-declared corner is a
-far more reliable signal in practice, especially since photo blur/JPEG
-artefacts degrade shape crispness (contour "extent") to the point that a
-true fiducial and a filled bubble can become hard to tell apart by shape
-alone.
+Candidates are selected by internal geometric consistency, not by any
+assumption about where they "should" sit relative to the photo's own
+dimensions: the four true fiducials, wherever they land in the photo,
+form a near-perfect rectangle with four mutually similar-sized squares.
+Concretely, every 4-candidate subset is scored on how rectangular its
+quadrilateral is (equal diagonals, equal opposite sides) and how close
+its four areas are to each other; the best-scoring subset under a
+threshold is taken as the fiducials.
+
+This is deliberately independent of the input image's overall size,
+aspect ratio, or how the sheet is framed within it - an earlier version
+anchored each candidate to "the position the template says this corner
+should be, as a fraction of the whole input image," which implicitly
+assumed the photo was proportional to the canonical page. That breaks the
+moment the photo has any extra margin, crop, or embedding that violates
+that proportionality - exactly the situations fiducials exist to make
+irrelevant. A later version selected the 4 candidates nearest the corners
+of the convex hull of *every* candidate's centre - but a single stray
+dark object anywhere in the photo (inside the sheet or out in the
+background) can single-handedly skew that hull's bounding rectangle
+enough to knock out a real fiducial, since one outlier corrupts a
+whole-set hull. Scoring individual 4-subsets in isolation means one
+outlier only ever costs its own candidate slot, never the other three.
+
+It also, as a side effect, still avoids the naive "biggest dark
+squarish blob" failure mode (locking onto a pen-filled bubble on a real,
+hand-filled sheet): a pen-filled bubble sits deep in the page interior,
+so any subset containing it forms a badly skewed quadrilateral against
+the three real corners and loses to the true 4-subset's near-perfect
+rectangle, no matter how big or dark it is.
 
 Corner extraction uses each candidate's minimum-area (rotated) bounding
 rectangle rather than an axis-aligned bounding box, so a sheet photographed
@@ -26,6 +43,8 @@ into the homography solve.
 
 from __future__ import annotations
 
+import itertools
+import math
 from typing import Any, NamedTuple
 
 import cv2
@@ -39,17 +58,39 @@ Image = npt.NDArray[Any]
 
 _ROLES = ("top_left", "top_right", "bottom_left", "bottom_right")
 
-# Progressively widen the search radius (as a fraction of the scan's own
-# width/height) around each role's expected position until a candidate is
-# found - tight first, so an interior pen mark that happens to be roughly
-# the right size never outranks the true fiducial sitting close to where
-# the template says it should be.
-_SEARCH_MARGIN_STEPS = (0.10, 0.20, 0.35)
-
 _MIN_EXTENT = 0.15
 _AREA_FLOOR_FRACTION = 2e-5
 _AREA_CEIL_FRACTION = 0.01
 _ASPECT_RANGE = (0.6, 1.4)
+
+# A filled circle (an answer bubble) and a filled square (a fiducial) can
+# have nearly identical bounding-box aspect ratio and extent once the
+# square is even mildly rotated by camera angle - extent alone doesn't
+# reliably tell them apart. Approximating the contour's polygon does: a
+# square-ish mark reduces to ~4 vertices regardless of rotation, while a
+# circle reduces to many. This is what actually keeps the fiducial search
+# from also treating every answer bubble on the sheet as a candidate.
+_MAX_POLY_VERTICES = 6
+
+# The four true fiducials are printed identically, so their detected areas
+# should be close to each other. If a candidate 4-subset's areas differ by
+# more than this factor, at least one of them is probably not a real
+# fiducial (a stray dark region elsewhere in the photo, say) - discard
+# that subset rather than let it win the rectangularity search.
+_MAX_AREA_RATIO = 3.0
+
+# A perfect rectangle scores 0 (see _rectangularity_error). Real photos
+# have some perspective skew, so this must tolerate that - but a subset
+# that includes a stray point instead of a real fiducial produces a
+# grossly skewed quadrilateral, scoring far above this threshold.
+_MAX_RECTANGULARITY_ERROR = 0.35
+
+# Every square-shaped candidate is checked against every other 4 of them;
+# this is only combinatorially fine because the area/aspect/extent filters
+# in _find_square_candidates should already leave a handful of candidates
+# on a real scan. If preprocessing noise ever leaves more than this many,
+# fail closed rather than spend seconds enumerating C(n, 4) subsets.
+_MAX_CANDIDATES_FOR_SEARCH = 60
 
 _UNRECOVERABLE_RESIDUAL = 1.0e6
 
@@ -105,52 +146,91 @@ def _find_square_candidates(binary: Image) -> list[_Candidate]:
         extent = cv2.contourArea(contour) / area if area else 0.0
         if extent < _MIN_EXTENT:
             continue
+        perimeter = cv2.arcLength(contour, True)
+        if perimeter == 0:
+            continue
+        approx = cv2.approxPolyDP(contour, 0.03 * perimeter, True)
+        if len(approx) > _MAX_POLY_VERTICES:
+            continue  # too many vertices to be a square: almost certainly a bubble
         candidates.append(_Candidate(x, y, w, h, area, contour))
     return candidates
 
 
-def _expected_position(
-    mark: AlignmentMark, template: Template, image_shape: tuple[int, int]
-) -> tuple[float, float]:
-    height, width = image_shape
+def _assign_roles(chosen: list[_Candidate]) -> dict[str, _Candidate]:
+    """top/bottom, left/right relative to the *chosen four's own* centroid
+    - not the image's centre or dimensions, so this stays correct no
+    matter where the sheet sits within a larger or differently-shaped
+    photo. Returns fewer than 4 entries if two candidates fall in the
+    same quadrant (a degenerate, non-rectangular arrangement)."""
+    cx = sum(c.center[0] for c in chosen) / len(chosen)
+    cy = sum(c.center[1] for c in chosen) / len(chosen)
+    matched: dict[str, _Candidate] = {}
+    for c in chosen:
+        px_, py_ = c.center
+        role = ("top" if py_ < cy else "bottom") + ("_left" if px_ < cx else "_right")
+        matched[role] = c
+    return matched
+
+
+def _rectangularity_error(quad: dict[str, _Candidate]) -> float:
+    """0 for a perfect rectangle; grows with any asymmetry between the two
+    diagonals or between each pair of opposite sides. Scale-invariant (all
+    terms are ratios), so it never depends on the fiducials' absolute size
+    or spacing - only on how rectangular their arrangement is."""
+    tl, tr = quad["top_left"].center, quad["top_right"].center
+    bl, br = quad["bottom_left"].center, quad["bottom_right"].center
+
+    def dist(a: tuple[float, float], b: tuple[float, float]) -> float:
+        return math.hypot(a[0] - b[0], a[1] - b[1])
+
+    diag1, diag2 = dist(tl, br), dist(tr, bl)
+    top, bottom = dist(tl, tr), dist(bl, br)
+    left, right = dist(tl, bl), dist(tr, br)
+    shortest = min(diag1, diag2, top, bottom, left, right)
+    if shortest < 1.0:
+        return math.inf  # degenerate: two candidates essentially coincide
     return (
-        (mark.x / template.page.width_px) * width,
-        (mark.y / template.page.height_px) * height,
+        abs(diag1 - diag2) / max(diag1, diag2)
+        + abs(top - bottom) / max(top, bottom)
+        + abs(left - right) / max(left, right)
     )
 
 
+def _select_extreme_candidates(candidates: list[_Candidate]) -> list[_Candidate] | None:
+    """Search every 4-candidate subset for the one whose quadrilateral is
+    most rectangular with mutually consistent square sizes. Scored per
+    subset in isolation - unlike a single global hull, one stray dark
+    object anywhere in the photo can only cost its own candidate slot in
+    subsets that include it; it can never distort the subset made of the
+    4 true fiducials."""
+    if len(candidates) < 4 or len(candidates) > _MAX_CANDIDATES_FOR_SEARCH:
+        return None
+
+    best: list[_Candidate] | None = None
+    best_error = _MAX_RECTANGULARITY_ERROR
+    for combo in itertools.combinations(candidates, 4):
+        areas = [c.area for c in combo]
+        if max(areas) > _MAX_AREA_RATIO * min(areas):
+            continue
+        quad = _assign_roles(list(combo))
+        if len(quad) != 4:
+            continue
+        error = _rectangularity_error(quad)
+        if error < best_error:
+            best_error = error
+            best = list(combo)
+    return best
+
+
 def _match_fiducials(
-    candidates: list[_Candidate],
-    marks_by_role: dict[str, AlignmentMark],
-    template: Template,
-    image_shape: tuple[int, int],
+    candidates: list[_Candidate], marks_by_role: dict[str, AlignmentMark]
 ) -> dict[str, _Candidate]:
-    height, width = image_shape
-    expected = {
-        role: _expected_position(marks_by_role[role], template, image_shape) for role in _ROLES
-    }
-    matched: dict[str, _Candidate] = {}
-    used: set[int] = set()
-    for margin in _SEARCH_MARGIN_STEPS:
-        radius_x, radius_y = margin * width, margin * height
-        for role in _ROLES:
-            if role in matched:
-                continue
-            expected_x, expected_y = expected[role]
-            best: _Candidate | None = None
-            best_dist = 0.0
-            for candidate in candidates:
-                if id(candidate) in used:
-                    continue
-                cx, cy = candidate.center
-                if abs(cx - expected_x) > radius_x or abs(cy - expected_y) > radius_y:
-                    continue
-                dist = (cx - expected_x) ** 2 + (cy - expected_y) ** 2
-                if best is None or dist < best_dist:
-                    best, best_dist = candidate, dist
-            if best is not None:
-                matched[role] = best
-                used.add(id(best))
+    chosen = _select_extreme_candidates(candidates)
+    if chosen is None:
+        return {}
+    matched = _assign_roles(chosen)
+    if set(matched) != set(marks_by_role):
+        return {}
     return matched
 
 
@@ -184,7 +264,7 @@ def align_corner_fiducials(
         )
 
     candidates = _find_square_candidates(binary)
-    matched = _match_fiducials(candidates, marks_by_role, template, binary.shape[:2])
+    matched = _match_fiducials(candidates, marks_by_role)
     missing = required_roles - set(matched)
     if missing:
         return (
@@ -194,7 +274,7 @@ def align_corner_fiducials(
                 accepted=False,
                 reason=(
                     f"could not find a corner fiducial for: {sorted(missing)} "
-                    f"(found {len(matched)} of 4)"
+                    f"(found {len(candidates)} square candidates total)"
                 ),
             ),
             None,

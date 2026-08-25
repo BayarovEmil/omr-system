@@ -26,6 +26,7 @@ from fastapi.responses import HTMLResponse, Response
 
 from omr.engine import DebugResult, Engine, EngineError
 from omr.export.annotate import encode_png
+from omr.export.blank_sheet import render_blank_sheet_pdf
 from omr.models import SheetResult
 from omr.templates.loader import TemplateLoadError
 
@@ -114,6 +115,7 @@ def list_templates() -> list[dict[str, object]]:
     return [
         {
             "template_id": t.template_id,
+            "name": t.name or t.template_id,
             "version": t.version,
             "description": t.description,
             "field_count": len(t.fields),
@@ -121,6 +123,23 @@ def list_templates() -> list[dict[str, object]]:
         }
         for t in engine.templates.values()
     ]
+
+
+@app.get("/templates/{template_id}/print")
+def print_template(template_id: str) -> Response:
+    """A blank, printable answer card for this template - the physical
+    form someone fills in by hand before it's scanned back through
+    ``/read`` or ``/debug``. Generated straight from the template's own
+    coordinates, so it exists for any loaded template automatically."""
+    _check_template(template_id)
+    template = engine.templates[template_id]
+    pdf_bytes = render_blank_sheet_pdf(template)
+    logger.info("print template=%s bytes=%d", template_id, len(pdf_bytes))
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{template_id}.pdf"'},
+    )
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -134,6 +153,14 @@ def index() -> str:
     )
     if not options:
         options = '<option disabled>no templates loaded</option>'
+
+    downloads = "\n".join(
+        f'<li><a href="/templates/{html.escape(t.template_id)}/print">'
+        f'{html.escape(t.name or t.template_id)}</a> '
+        f'(<code>{html.escape(t.template_id)}</code>)</li>'
+        for t in sorted(engine.templates.values(), key=lambda t: t.template_id)
+    ) or "<li>no templates loaded</li>"
+
     return f"""
     <html>
       <head><title>OMR debug</title></head>
@@ -152,6 +179,9 @@ def index() -> str:
             <button type="submit" formaction="/read">Read extraction (JSON)</button>
           </p>
         </form>
+        <h2>Blank answer cards</h2>
+        <p>Download the empty, printable answer card for a template:</p>
+        <ul>{downloads}</ul>
       </body>
     </html>
     """

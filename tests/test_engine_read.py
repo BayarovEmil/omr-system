@@ -13,15 +13,15 @@ TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
 
 
 def test_read_decodes_marked_values_on_real_template(tmp_path: Path) -> None:
-    template: Template = load_template_file(TEMPLATES_DIR / "ttm_90_v1.json")
+    template: Template = load_template_file(TEMPLATES_DIR / "asagi_sinifler_90_v1.json")
     scan = render_synthetic_scan(template, {"variant": {"C"}, "sinif": {"5"}, "suallar": {"B"}})
     scan_path = tmp_path / "scan.png"
     cv2.imwrite(str(scan_path), scan)
 
     engine = Engine.from_templates(TEMPLATES_DIR)
-    result = engine.read(scan_path, "ttm_90_v1")
+    result = engine.read(scan_path, "asagi_sinifler_90_v1")
 
-    assert result.template_id == "ttm_90_v1"
+    assert result.template_id == "asagi_sinifler_90_v1"
     assert result.alignment.accepted
     assert result.fields["variant"].value == "C"
     assert result.fields["variant"].status == DecisionStatus.OK
@@ -34,18 +34,18 @@ def test_read_decodes_marked_values_on_real_template(tmp_path: Path) -> None:
 
 
 def test_read_normal_sheet_has_no_marked_fraction_warning(tmp_path: Path) -> None:
-    template: Template = load_template_file(TEMPLATES_DIR / "ttm_90_v1.json")
+    template: Template = load_template_file(TEMPLATES_DIR / "asagi_sinifler_90_v1.json")
     scan = render_synthetic_scan(template, {"variant": {"B"}, "sinif": {"3"}})
     scan_path = tmp_path / "scan.png"
     cv2.imwrite(str(scan_path), scan)
 
     engine = Engine.from_templates(TEMPLATES_DIR)
-    result = engine.read(scan_path, "ttm_90_v1")
+    result = engine.read(scan_path, "asagi_sinifler_90_v1")
     assert result.warnings == []
 
 
 def test_read_warns_when_marked_fraction_is_implausibly_high(tmp_path: Path) -> None:
-    template: Template = load_template_file(TEMPLATES_DIR / "ttm_90_v1.json")
+    template: Template = load_template_file(TEMPLATES_DIR / "asagi_sinifler_90_v1.json")
     # mark roughly half of every field's options, everywhere - nothing
     # like a real sheet, and calibration should say so via a warning
     # rather than silently returning a pile of MULTIPLE/OK guesses.
@@ -59,13 +59,13 @@ def test_read_warns_when_marked_fraction_is_implausibly_high(tmp_path: Path) -> 
     cv2.imwrite(str(scan_path), scan)
 
     engine = Engine.from_templates(TEMPLATES_DIR)
-    result = engine.read(scan_path, "ttm_90_v1")
+    result = engine.read(scan_path, "asagi_sinifler_90_v1")
     assert result.alignment.accepted
     assert any("marked" in w.lower() for w in result.warnings)
 
 
 def test_read_rejected_alignment_returns_blank_fields_with_warning(tmp_path: Path) -> None:
-    template: Template = load_template_file(TEMPLATES_DIR / "ttm_90_v1.json")
+    template: Template = load_template_file(TEMPLATES_DIR / "asagi_sinifler_90_v1.json")
     import numpy as np
 
     blank = np.full((template.page.height_px, template.page.width_px, 3), 255, dtype=np.uint8)
@@ -73,7 +73,7 @@ def test_read_rejected_alignment_returns_blank_fields_with_warning(tmp_path: Pat
     cv2.imwrite(str(scan_path), blank)
 
     engine = Engine.from_templates(TEMPLATES_DIR)
-    result = engine.read(scan_path, "ttm_90_v1")
+    result = engine.read(scan_path, "asagi_sinifler_90_v1")
 
     assert not result.alignment.accepted
     assert result.overall_status == DecisionStatus.BLANK

@@ -25,17 +25,30 @@ def test_health() -> None:
     assert response.json() == {"status": "ok"}
 
 
-def test_list_templates_includes_ttm_90() -> None:
+def test_list_templates_includes_asagi_sinifler_90() -> None:
     response = client.get("/templates")
     assert response.status_code == 200
     ids = {t["template_id"] for t in response.json()}
-    assert "ttm_90_v1" in ids
+    assert "asagi_sinifler_90_v1" in ids
 
 
 def test_index_page_lists_templates() -> None:
     response = client.get("/")
     assert response.status_code == 200
-    assert "ttm_90_v1" in response.text
+    assert "asagi_sinifler_90_v1" in response.text
+
+
+def test_print_template_returns_a_downloadable_pdf() -> None:
+    response = client.get("/templates/asagi_sinifler_90_v1/print")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/pdf"
+    assert "attachment" in response.headers["content-disposition"]
+    assert response.content.startswith(b"%PDF-")
+
+
+def test_print_unknown_template_returns_404() -> None:
+    response = client.get("/templates/does_not_exist/print")
+    assert response.status_code == 404
 
 
 def test_debug_unknown_template_returns_404(tmp_path: Path) -> None:
@@ -55,7 +68,7 @@ def test_debug_unknown_template_returns_404(tmp_path: Path) -> None:
 def test_debug_unreadable_image_returns_422() -> None:
     response = client.post(
         "/debug",
-        data={"template_id": "ttm_90_v1"},
+        data={"template_id": "asagi_sinifler_90_v1"},
         files={"file": ("not_an_image.png", b"this is not a png file", "image/png")},
     )
     assert response.status_code == 422
@@ -63,7 +76,7 @@ def test_debug_unreadable_image_returns_422() -> None:
 
 
 def test_debug_returns_annotated_png_for_a_valid_scan(tmp_path: Path) -> None:
-    template = load_template_file(TEMPLATES_DIR / "ttm_90_v1.json")
+    template = load_template_file(TEMPLATES_DIR / "asagi_sinifler_90_v1.json")
     scan = render_synthetic_scan(template, {"variant": {"A"}})
     scan_path = tmp_path / "scan.png"
     cv2.imwrite(str(scan_path), scan)
@@ -71,7 +84,7 @@ def test_debug_returns_annotated_png_for_a_valid_scan(tmp_path: Path) -> None:
     with scan_path.open("rb") as f:
         response = client.post(
             "/debug",
-            data={"template_id": "ttm_90_v1"},
+            data={"template_id": "asagi_sinifler_90_v1"},
             files={"file": ("scan.png", f, "image/png")},
         )
     assert response.status_code == 200
@@ -81,7 +94,7 @@ def test_debug_returns_annotated_png_for_a_valid_scan(tmp_path: Path) -> None:
 
 
 def test_read_returns_decoded_values_as_json(tmp_path: Path) -> None:
-    template = load_template_file(TEMPLATES_DIR / "ttm_90_v1.json")
+    template = load_template_file(TEMPLATES_DIR / "asagi_sinifler_90_v1.json")
     scan = render_synthetic_scan(template, {"variant": {"C"}, "sinif": {"4"}})
     scan_path = tmp_path / "scan.png"
     cv2.imwrite(str(scan_path), scan)
@@ -89,12 +102,12 @@ def test_read_returns_decoded_values_as_json(tmp_path: Path) -> None:
     with scan_path.open("rb") as f:
         response = client.post(
             "/read",
-            data={"template_id": "ttm_90_v1"},
+            data={"template_id": "asagi_sinifler_90_v1"},
             files={"file": ("scan.png", f, "image/png")},
         )
     assert response.status_code == 200
     body = response.json()
-    assert body["template_id"] == "ttm_90_v1"
+    assert body["template_id"] == "asagi_sinifler_90_v1"
     assert body["source_filename"] == "scan.png"
     assert body["alignment"]["accepted"] is True
     assert body["fields"]["variant"]["value"] == "C"
@@ -120,7 +133,7 @@ def test_read_unknown_template_returns_404(tmp_path: Path) -> None:
 
 def test_extractions_are_logged(tmp_path: Path) -> None:
     log_path = Path(os.environ["OMR_LOG_DIR"]) / "omr.log"
-    template = load_template_file(TEMPLATES_DIR / "ttm_90_v1.json")
+    template = load_template_file(TEMPLATES_DIR / "asagi_sinifler_90_v1.json")
     scan = render_synthetic_scan(template, {"variant": {"D"}})
     scan_path = tmp_path / "scan.png"
     cv2.imwrite(str(scan_path), scan)
@@ -128,11 +141,11 @@ def test_extractions_are_logged(tmp_path: Path) -> None:
     with scan_path.open("rb") as f:
         client.post(
             "/read",
-            data={"template_id": "ttm_90_v1"},
+            data={"template_id": "asagi_sinifler_90_v1"},
             files={"file": ("scan.png", f, "image/png")},
         )
 
     assert log_path.exists()
     log_text = log_path.read_text(encoding="utf-8")
-    assert "ttm_90_v1" in log_text
+    assert "asagi_sinifler_90_v1" in log_text
     assert '"variant": {"value": "D"' in log_text

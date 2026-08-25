@@ -1,7 +1,8 @@
 {
-  "template_id": "ttm_90_v1",
+  "template_id": "asagi_sinifler_90_v1",
+  "name": "Asagi Sinifler",
   "version": "1.0",
-  "description": "TTM 90-question exam answer sheet, A4, A-E options (form TTM-90-A4-v1).",
+  "description": "Asagi Sinifler 90-question exam answer sheet, A4, A-E options (form ASAGI-SINIFLER-90-A4-v1).",
   "page": {
     "width_px": 2480,
     "height_px": 3508,

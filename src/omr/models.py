@@ -131,6 +131,7 @@ class FieldSpec(StrictModel):
 
 class Template(StrictModel):
     template_id: str
+    name: str = ""
     version: str
     description: str = ""
     page: PageSpec

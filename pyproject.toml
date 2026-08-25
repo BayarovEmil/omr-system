@@ -39,6 +39,10 @@ strict = true
 packages = ["omr"]
 mypy_path = "src"
 
+[[tool.mypy.overrides]]
+module = "reportlab.*"
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
