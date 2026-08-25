@@ -69,7 +69,7 @@ path argument.
    status/confidence.
 5. **Score / Export** - Score (apply an answer key) is not built.
    `export/annotate.py` (debug overlay PNG) and `export/blank_sheet.py`
-   (printable blank answer card PDF, from any template) exist; JSON/CSV
+   (printable blank answer card PNG, from any template) exist; JSON/CSV
    batch export and a review queue do not.
 
 If alignment is rejected, `Engine.read()` never calls Sample/Decide -
@@ -228,7 +228,7 @@ logs the full result to both console and `logs/omr.log`
 (`OMR_LOG_DIR`), including per-bubble detail not present in the lean JSON
 response, so nothing has to be captured by hand to debug later. Routes:
 `GET /health`, `GET /templates`, `GET /`, `GET /templates/{id}/print`
-(blank answer card PDF), `POST /debug`, `POST /read`.
+(blank answer card PNG), `POST /debug`, `POST /read`.
 
 ### The two real templates
 
@@ -263,7 +263,7 @@ generation, `configs/` - currently empty) replaces them.
 **Built:** models & template schema, the plugin registries, template
 loading & validation, Preprocess, Align (`corner_fiducials`), Sample,
 Decide (all four field types), per-sheet calibration, the debug overlay
-exporter, the blank-answer-card PDF exporter, and the local FastAPI
+exporter, the blank-answer-card PNG exporter, and the local FastAPI
 service.
 
 **Not built:** Score (apply an answer key), JSON/CSV batch export, the
@@ -274,14 +274,14 @@ authoring module and docs deliverables respectively.
 
 ## Notes for future changes
 
-- `README.md`'s "Align" section still describes an earlier
-  position-anchored version of the fiducial matcher; the description
-  above and the module docstring in `corner_fiducials.py` reflect what's
-  actually there now.
+- `README.md` is written for a human, non-technical audience (short
+  sentences, diagrams, no algorithm detail) - it's deliberately not the
+  technical reference. This file and `HOW_IT_WORKS.md` are.
 - Keep templates free of real personal data / scan images - nothing under
   `templates/` or committed to the repo should contain PII (`logs/` is
   gitignored for the same reason).
 - Azerbaijani-alphabet bubble values/labels (Ə, Ğ, İ, Ş, Ç, Ö, Ü) appear
   in both real templates; `export/blank_sheet.py` depends on finding a
-  Unicode-capable system font (it searches common Windows/Linux/macOS
-  paths and falls back to Helvetica) to render them correctly.
+  Unicode-capable TrueType font (it searches common Windows/Linux/macOS
+  paths, e.g. Arial on Windows, and falls back to Pillow's built-in
+  bitmap font, which is ASCII-only) to render them correctly.

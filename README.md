@@ -135,7 +135,7 @@ uvicorn omr.api:app --reload     # → http://127.0.0.1:8000
 
 Open that URL, pick a template, upload a photo, and either see the
 decoded answers as JSON, see a debug image with every bubble circled, or
-download that template's blank answer card as a printable PDF.
+download that template's blank answer card as a printable image.
 
 ## Status
 
@@ -151,8 +151,8 @@ export to JSON/CSV, a human review queue, and a command-line tool.
 Python, [OpenCV](https://opencv.org/) (image processing),
 [Pydantic](https://docs.pydantic.dev/) (template validation),
 [FastAPI](https://fastapi.tiangolo.com/) (the local web service),
-[ReportLab](https://www.reportlab.com/) (PDF generation), and `pytest` /
-`mypy --strict` for tests and type-checking.
+[Pillow](https://python-pillow.org/) (blank answer-card images), and
+`pytest` / `mypy --strict` for tests and type-checking.
 
 ## Want more detail?
 

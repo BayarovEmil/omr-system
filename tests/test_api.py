@@ -38,12 +38,12 @@ def test_index_page_lists_templates() -> None:
     assert "asagi_sinifler_90_v1" in response.text
 
 
-def test_print_template_returns_a_downloadable_pdf() -> None:
+def test_print_template_returns_a_downloadable_png() -> None:
     response = client.get("/templates/asagi_sinifler_90_v1/print")
     assert response.status_code == 200
-    assert response.headers["content-type"] == "application/pdf"
+    assert response.headers["content-type"] == "image/png"
     assert "attachment" in response.headers["content-disposition"]
-    assert response.content.startswith(b"%PDF-")
+    assert response.content.startswith(b"\x89PNG\r\n\x1a\n")
 
 
 def test_print_unknown_template_returns_404() -> None:

@@ -26,7 +26,7 @@ from fastapi.responses import HTMLResponse, Response
 
 from omr.engine import DebugResult, Engine, EngineError
 from omr.export.annotate import encode_png
-from omr.export.blank_sheet import render_blank_sheet_pdf
+from omr.export.blank_sheet import render_blank_sheet_png
 from omr.models import SheetResult
 from omr.templates.loader import TemplateLoadError
 
@@ -133,12 +133,12 @@ def print_template(template_id: str) -> Response:
     coordinates, so it exists for any loaded template automatically."""
     _check_template(template_id)
     template = engine.templates[template_id]
-    pdf_bytes = render_blank_sheet_pdf(template)
-    logger.info("print template=%s bytes=%d", template_id, len(pdf_bytes))
+    png_bytes = render_blank_sheet_png(template)
+    logger.info("print template=%s bytes=%d", template_id, len(png_bytes))
     return Response(
-        content=pdf_bytes,
-        media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="{template_id}.pdf"'},
+        content=png_bytes,
+        media_type="image/png",
+        headers={"Content-Disposition": f'attachment; filename="{template_id}.png"'},
     )
 
 

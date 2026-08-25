@@ -1,32 +1,33 @@
 from __future__ import annotations
 
-from omr.export.blank_sheet import render_blank_sheet_pdf
+from omr.export.blank_sheet import render_blank_sheet_png
 from omr.models import Template
 
+_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
-def test_render_blank_sheet_pdf_produces_a_valid_pdf(minimal_template_dict) -> None:
+
+def test_render_blank_sheet_png_produces_a_valid_png(minimal_template_dict) -> None:
     template = Template.model_validate(minimal_template_dict)
-    pdf_bytes = render_blank_sheet_pdf(template)
+    png_bytes = render_blank_sheet_png(template)
 
-    assert pdf_bytes.startswith(b"%PDF-")
-    assert pdf_bytes.rstrip().endswith(b"%%EOF")
-    assert len(pdf_bytes) > 500
+    assert png_bytes.startswith(_PNG_MAGIC)
+    assert len(png_bytes) > 500
 
 
-def test_render_blank_sheet_pdf_works_for_any_page_size(minimal_template_dict) -> None:
+def test_render_blank_sheet_png_works_for_any_page_size(minimal_template_dict) -> None:
     minimal_template_dict["page"] = {"width_px": 1000, "height_px": 1500, "dpi": 150}
     template = Template.model_validate(minimal_template_dict)
-    pdf_bytes = render_blank_sheet_pdf(template)
+    png_bytes = render_blank_sheet_png(template)
 
-    assert pdf_bytes.startswith(b"%PDF-")
+    assert png_bytes.startswith(_PNG_MAGIC)
 
 
-def test_render_blank_sheet_pdf_falls_back_to_template_id_without_a_name(
+def test_render_blank_sheet_png_falls_back_to_template_id_without_a_name(
     minimal_template_dict,
 ) -> None:
     assert "name" not in minimal_template_dict
     template = Template.model_validate(minimal_template_dict)
     assert template.name == ""
     # doesn't raise even with no display name set
-    pdf_bytes = render_blank_sheet_pdf(template)
-    assert pdf_bytes.startswith(b"%PDF-")
+    png_bytes = render_blank_sheet_png(template)
+    assert png_bytes.startswith(_PNG_MAGIC)

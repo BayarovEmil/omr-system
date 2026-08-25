@@ -10,6 +10,7 @@ dependencies = [
     "numpy>=1.26",
     "pydantic>=2.6",
     "reportlab>=4.1",
+    "pillow>=10.0",
     "typer>=0.12",
     "fastapi>=0.110",
     "uvicorn>=0.29",
@@ -38,10 +39,6 @@ where = ["src"]
 strict = true
 packages = ["omr"]
 mypy_path = "src"
-
-[[tool.mypy.overrides]]
-module = "reportlab.*"
-ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

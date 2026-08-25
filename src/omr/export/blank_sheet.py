@@ -1,5 +1,5 @@
 """Blank answer-card export: render any template's canonical layout as a
-printable, unfilled PDF - the physical form a person fills in by hand
+printable, unfilled image - the physical form a person fills in by hand
 before it's scanned back through this same engine.
 
 Purely template-driven: nothing here is specific to any one sheet type.
@@ -16,21 +16,18 @@ from __future__ import annotations
 import io
 from pathlib import Path
 
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.pdfgen import canvas as pdfcanvas
+from PIL import Image, ImageDraw, ImageFont
 
 from omr.models import Template
 
-_POINTS_PER_INCH = 72.0
 _DEFAULT_MARK_SIZE_PX = 40.0
 
-# Bubble values/labels in a template can contain characters outside the
-# base-14 PDF fonts' WinAnsi encoding (e.g. Azerbaijani Ə, Ğ, İ, Ş). Rather
-# than bundle a font file in the repo, look for a Unicode-capable one
-# already on the machine, in priority order, and fall back to Helvetica
-# (ASCII-safe, but such characters may not render) if none is found -
-# printing a card with a few wrong glyphs beats not printing it at all.
+# Bubble values/labels in a template can contain characters outside a
+# plain ASCII font (e.g. Azerbaijani Ə, Ğ, İ, Ş). Rather than bundle a
+# font file in the repo, look for a Unicode-capable TrueType font already
+# on the machine, in priority order, and fall back to Pillow's built-in
+# bitmap font (ASCII-safe, but such characters won't render) if none is
+# found - printing a card with a few missing glyphs beats not printing it.
 _FONT_CANDIDATES = [
     ("C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/arialbd.ttf"),
     ("C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/segoeuib.ttf"),
@@ -44,67 +41,61 @@ _FONT_CANDIDATES = [
     ),
 ]
 
-_FONT_REGULAR = "Helvetica"
-_FONT_BOLD = "Helvetica-Bold"
 
-for _regular_path, _bold_path in _FONT_CANDIDATES:
-    if Path(_regular_path).exists() and Path(_bold_path).exists():
-        pdfmetrics.registerFont(TTFont("OMR-Sans", _regular_path))
-        pdfmetrics.registerFont(TTFont("OMR-Sans-Bold", _bold_path))
-        _FONT_REGULAR = "OMR-Sans"
-        _FONT_BOLD = "OMR-Sans-Bold"
-        break
+def _find_font_paths() -> tuple[str | None, str | None]:
+    for regular_path, bold_path in _FONT_CANDIDATES:
+        if Path(regular_path).exists() and Path(bold_path).exists():
+            return regular_path, bold_path
+    return None, None
 
 
-def render_blank_sheet_pdf(template: Template) -> bytes:
-    """Render the template's canonical layout as a blank, printable PDF:
+_REGULAR_FONT_PATH, _BOLD_FONT_PATH = _find_font_paths()
+
+
+def _font(path: str | None, size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    if path is not None:
+        return ImageFont.truetype(path, size)
+    return ImageFont.load_default()
+
+
+def render_blank_sheet_png(template: Template) -> bytes:
+    """Render the template's canonical layout as a blank, printable PNG:
     the four alignment squares, every bubble as an empty circle labelled
     with the value it represents, and each field's name above its own
     bubble cluster. This is the physical form the rest of the pipeline
     expects back as a scan or photo."""
-    scale = _POINTS_PER_INCH / template.page.dpi
-    page_w = template.page.width_px * scale
-    page_h = template.page.height_px * scale
+    width, height = template.page.width_px, template.page.height_px
+    image = Image.new("RGB", (width, height), "white")
+    draw = ImageDraw.Draw(image)
 
-    def to_pt(x_px: float, y_px: float) -> tuple[float, float]:
-        # template coordinates are top-left origin (px); PDF points are
-        # bottom-left origin, so y flips.
-        return x_px * scale, page_h - y_px * scale
+    title_font = _font(_BOLD_FONT_PATH, 26)
+    subtitle_font = _font(_REGULAR_FONT_PATH, 15)
+    field_font = _font(_BOLD_FONT_PATH, 13)
+    bubble_font = _font(_REGULAR_FONT_PATH, 11)
 
-    buffer = io.BytesIO()
-    c = pdfcanvas.Canvas(buffer, pagesize=(page_w, page_h))
-
-    c.setFont(_FONT_BOLD, 13)
     title = template.name or template.template_id
-    c.drawString(12, page_h - 22, f"{title}  (v{template.version})")
-    c.setFont(_FONT_REGULAR, 7)
-    c.drawString(12, page_h - 33, template.template_id)
+    draw.text((14, 10), f"{title}  (v{template.version})", fill="black", font=title_font)
+    draw.text((14, 42), template.template_id, fill="black", font=subtitle_font)
 
     for mark in template.alignment.marks:
         mark_w = mark.w or _DEFAULT_MARK_SIZE_PX
         mark_h = mark.h or _DEFAULT_MARK_SIZE_PX
-        x0, y0 = to_pt(mark.x - mark_w / 2, mark.y - mark_h / 2)
-        c.setFillColorRGB(0, 0, 0)
-        c.rect(x0, y0 - mark_h * scale, mark_w * scale, mark_h * scale, stroke=0, fill=1)
+        x0, y0 = mark.x - mark_w / 2, mark.y - mark_h / 2
+        x1, y1 = mark.x + mark_w / 2, mark.y + mark_h / 2
+        draw.rectangle([x0, y0, x1, y1], fill="black")
 
     for field_name, field in template.fields.items():
         xs = [b.x for b in field.bubbles]
         ys = [b.y for b in field.bubbles]
-        label_x, label_y = to_pt(min(xs), min(ys) - 14)
-        c.setFillColorRGB(0, 0, 0)
-        c.setFont(_FONT_BOLD, 6)
-        c.drawString(label_x, label_y, field_name)
+        draw.text((min(xs), min(ys) - 16), field_name, fill="black", font=field_font)
 
-        c.setFont(_FONT_REGULAR, 5)
-        c.setLineWidth(0.6)
-        c.setStrokeColorRGB(0, 0, 0)
         for bubble in field.bubbles:
-            cx, cy = to_pt(bubble.x, bubble.y)
-            r = bubble.r * scale
-            c.circle(cx, cy, r, stroke=1, fill=0)
+            x0, y0 = bubble.x - bubble.r, bubble.y - bubble.r
+            x1, y1 = bubble.x + bubble.r, bubble.y + bubble.r
+            draw.ellipse([x0, y0, x1, y1], outline="black", width=2)
             text = bubble.label or bubble.value
-            c.drawCentredString(cx, cy - 1.8, text)
+            draw.text((bubble.x, bubble.y), text, fill="black", font=bubble_font, anchor="mm")
 
-    c.showPage()
-    c.save()
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
     return buffer.getvalue()
